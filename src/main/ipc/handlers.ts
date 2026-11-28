@@ -11,6 +11,8 @@ interface Dependencies {
   updater: Updater;
   /** Called after settings change so the main process can react (theme, tray). */
   onSettingsChanged: () => void;
+  /** Called when the renderer finishes registering IPC listeners and is ready to receive events. */
+  onRendererReady: () => void;
   /** Called when the renderer finishes flushing pending edits prior to window close. */
   onConfirmClose: () => void;
 }
@@ -24,6 +26,7 @@ export function createHandlers({
   settings,
   updater,
   onSettingsChanged,
+  onRendererReady,
   onConfirmClose,
 }: Dependencies): Handlers {
   return {
@@ -60,6 +63,10 @@ export function createHandlers({
     },
     'app.openExternal': async ({ url }) => {
       await shell.openExternal(url);
+      return { ok: true };
+    },
+    'app.ready': () => {
+      onRendererReady();
       return { ok: true };
     },
     'app.confirmClose': () => {

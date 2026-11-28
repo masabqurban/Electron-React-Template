@@ -57,12 +57,28 @@ test('pins and deletes notes', async ({ mainWindow }) => {
 });
 
 test('the New Note menu item creates a note', async ({ app, mainWindow }) => {
-  await expect(list(mainWindow).getByText('Welcome to Acme Notes')).toBeVisible();
   await app.evaluate(({ Menu }) => {
     Menu.getApplicationMenu()?.getMenuItemById('new-note')?.click();
   });
   await expect(mainWindow.getByLabel('Title')).toBeFocused();
   await expect(list(mainWindow).getByRole('link')).toHaveCount(4);
+
+  // Triggering a menu action during reload is queued until the reloaded renderer mounts.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    win.webContents.once('did-start-loading', () => {
+      Menu.getApplicationMenu()?.getMenuItemById('new-note')?.click();
+    });
+    win.webContents.reload();
+  });
+  await expect(mainWindow.getByLabel('Title')).toBeFocused();
+  await expect(list(mainWindow).getByRole('link')).toHaveCount(5);
+});
+
+test('handles cold-start deep links without dropping navigation', async ({ launch }) => {
+  const { mainWindow } = await launch(['acme-notes://new?title=Cold%20Start%20Link']);
+  await expect(mainWindow.getByLabel('Title')).toHaveValue('Cold Start Link');
+  await expect(list(mainWindow).getByText('Cold Start Link')).toBeVisible();
 });
 
 test('settings persist and the about page shows versions', async ({ launch }) => {

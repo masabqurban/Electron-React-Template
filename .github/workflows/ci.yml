@@ -101,7 +101,7 @@ jobs:
           retention-days: 7
 
   release-main:
-    name: Update main pre-release
+    name: Publish main release
     needs: e2e
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -123,19 +123,24 @@ jobs:
             echo "ERROR: No installer files found to publish!" >&2
             exit 1
           fi
-      - name: Publish rolling main-build pre-release
+      - name: Publish rolling main-build release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
           NOTES="Automated installers from \`main\` commit \`${SHA::7}\`."
-          # Always delete + recreate so assets are fresh (avoids stale empty-release state)
-          gh release delete main-build --repo "$REPO" --yes 2>/dev/null || true
-          git push --delete origin main-build 2>/dev/null || true
+          # Delete both the release and remote tag via GitHub API so main-build moves cleanly to $SHA.
+          gh release delete main-build --repo "$REPO" --cleanup-tag --yes 2>/dev/null || true
+          gh api -X DELETE "repos/$REPO/git/refs/tags/main-build" 2>/dev/null || true
+          HAS_VERSION=$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --json tagName --jq '[.[] | select(.tagName != "main-build")] | length')
+          LATEST_FLAG="--latest"
+          if [ "${HAS_VERSION:-0}" -gt 0 ]; then
+            LATEST_FLAG="--latest=false"
+          fi
           gh release create main-build dist-upload/* \
             --repo "$REPO" \
-            --prerelease \
+            "$LATEST_FLAG" \
             --target "$SHA" \
             --title "Latest main build ($(date -u +'%Y-%m-%d %H:%M UTC'))" \
             --notes "$NOTES"

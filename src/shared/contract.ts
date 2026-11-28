@@ -57,6 +57,7 @@ export const inputSchemas = {
   'app.openExternal': z.object({
     url: z.url({ protocol: /^https$/ }),
   }),
+  'app.ready': z.undefined(),
   'app.confirmClose': z.undefined(),
 } as const satisfies Record<InvokeChannel, z.ZodType>;
 
@@ -93,6 +94,7 @@ export interface Outputs {
   'app.checkForUpdates': UpdateStatus;
   'app.installUpdate': { ok: true };
   'app.openExternal': { ok: true };
+  'app.ready': { ok: true };
   'app.confirmClose': { ok: true };
 }
 

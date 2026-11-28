@@ -7,7 +7,7 @@ import { _electron as electron, test as base, type ElectronApplication, type Pag
 interface Fixtures {
   /** A fresh data folder, kept for the whole test so the app can be relaunched against it. */
   userDataDir: string;
-  launch: () => Promise<{ app: ElectronApplication; mainWindow: Page }>;
+  launch: (extraArgs?: string[]) => Promise<{ app: ElectronApplication; mainWindow: Page }>;
   app: ElectronApplication;
   /** The app's main window. Named so it doesn't shadow the DOM `window` inside `evaluate()`. */
   mainWindow: Page;
@@ -23,12 +23,12 @@ export const test = base.extend<Fixtures>({
 
   launch: async ({ userDataDir }, use) => {
     const launched: ElectronApplication[] = [];
-    await use(async () => {
+    await use(async (extraArgs = []) => {
       // Terminals inside VS Code (itself Electron) set ELECTRON_RUN_AS_NODE,
       // which would start Electron as plain Node.js instead of the app.
       const { ELECTRON_RUN_AS_NODE: _ignored, ...env } = process.env;
       const app = await electron.launch({
-        args: ['.'],
+        args: ['.', ...extraArgs],
         env: { ...env, ACME_NOTES_USER_DATA: userDataDir, ACME_NOTES_DISABLE_UPDATES: '1' },
       });
       launched.push(app);

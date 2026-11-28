@@ -1,4 +1,5 @@
-import { relative, resolve, sep } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { net, protocol, session, shell, type WebContents } from 'electron';
@@ -39,35 +40,94 @@ export function registerAppScheme(): void {
 }
 
 /**
- * Serves the built renderer from `app://acme/`. Requests can't escape the
+ * Builds the `app://acme/` protocol handler. Requests can't escape the
  * renderer folder, unknown paths fall back to index.html, and every response
  * carries the CSP and hardening headers.
  */
-export function serveRenderer(rendererDir: string): void {
+export function createRendererHandler(
+  rendererDir: string,
+  fetchFile: (url: string) => Promise<Response> = (url) => net.fetch(url),
+): (request: Request) => Promise<Response> {
   const root = resolve(rendererDir);
   const csp = contentSecurityPolicy();
 
-  protocol.handle(APP_SCHEME, async (request) => {
-    const url = new URL(request.url);
+  return async (request: Request): Promise<Response> => {
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+
     if (url.host !== APP_HOST) {
       return new Response('Not found', { status: 404 });
     }
 
-    const requested = resolve(root, `.${decodeURIComponent(url.pathname)}`);
-    const insideRoot = requested === root || !relative(root, requested).startsWith('..');
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+
+    if (pathname.includes('\0')) {
+      return new Response('Bad request', { status: 400 });
+    }
+
+    const requested = resolve(root, `.${pathname}`);
+    const rel = relative(root, requested);
+    const insideRoot = requested === root || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
     if (!insideRoot) {
       return new Response('Forbidden', { status: 403 });
     }
 
-    const isFile = requested !== root && !requested.endsWith(sep) && /\.[a-z0-9]+$/i.test(requested);
-    const response = await net.fetch(pathToFileURL(isFile ? requested : resolve(root, 'index.html')).toString());
+    let isFile = false;
+    if (requested !== root) {
+      try {
+        isFile = (await stat(requested)).isFile();
+      } catch {
+        isFile = false;
+      }
+    }
+
+    const target = isFile ? requested : resolve(root, 'index.html');
+    if (!isFile) {
+      try {
+        if (!(await stat(target)).isFile()) {
+          return new Response('Not found', { status: 404 });
+        }
+      } catch {
+        return new Response('Not found', { status: 404 });
+      }
+    }
+
+    let response: Response;
+    try {
+      response = await fetchFile(pathToFileURL(target).toString());
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? (error as { code?: unknown }).code : undefined;
+      const message = error instanceof Error ? error.message : '';
+      if (code === 'ENOENT' || message.includes('ERR_FILE_NOT_FOUND')) {
+        return new Response('Not found', { status: 404 });
+      }
+      return new Response('Internal error', { status: 500 });
+    }
 
     const headers = new Headers(response.headers);
     headers.set('Content-Security-Policy', csp);
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     return new Response(response.body, { status: response.status, headers });
-  });
+  };
+}
+
+/**
+ * Serves the built renderer from `app://acme/`. Requests can't escape the
+ * renderer folder, unknown paths fall back to index.html, and every response
+ * carries the CSP and hardening headers.
+ */
+export function serveRenderer(rendererDir: string): void {
+  protocol.handle(APP_SCHEME, createRendererHandler(rendererDir));
 }
 
 /** In development the page comes from Vite, so the CSP is added as a header here. */

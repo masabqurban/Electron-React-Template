@@ -33,6 +33,8 @@ export function AppShell() {
       });
     });
 
+    void call('app.ready').catch(() => undefined);
+
     return () => {
       offNew();
       offNavigate();

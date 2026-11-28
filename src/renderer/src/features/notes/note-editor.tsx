@@ -27,6 +27,7 @@ export function NoteEditor({ noteId }: { noteId: string }) {
   const [body, setBody] = useState(note.body);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const pending = useRef<{ title?: string; body?: string }>({});
   const inFlight = useRef<Promise<unknown> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -34,19 +35,37 @@ export function NoteEditor({ noteId }: { noteId: string }) {
 
   const flushAsync = async (): Promise<void> => {
     clearTimeout(timer.current);
-    const changes = pending.current;
-    pending.current = {};
-    setDirty(false);
-    if (Object.keys(changes).length > 0) {
-      const promise = update.mutateAsync({ id: noteId, ...changes });
-      inFlight.current = promise;
+    const hadPendingBeforeWait = Object.keys(pending.current).length > 0;
+    if (inFlight.current) {
       try {
-        await promise;
-      } finally {
-        if (inFlight.current === promise) inFlight.current = null;
+        await inFlight.current;
+      } catch (error) {
+        if (!hadPendingBeforeWait) {
+          throw error;
+        }
       }
-    } else if (inFlight.current) {
-      await inFlight.current.catch(() => undefined);
+    }
+    const changes = pending.current;
+    if (Object.keys(changes).length === 0) {
+      return;
+    }
+    pending.current = {};
+    setSaveError(false);
+    const promise = update.mutateAsync({ id: noteId, ...changes });
+    inFlight.current = promise;
+    try {
+      await promise;
+      if (Object.keys(pending.current).length === 0) {
+        setDirty(false);
+        setSaveError(false);
+      }
+    } catch (error) {
+      pending.current = { ...changes, ...pending.current };
+      setDirty(true);
+      setSaveError(true);
+      throw error;
+    } finally {
+      if (inFlight.current === promise) inFlight.current = null;
     }
   };
 
@@ -57,6 +76,8 @@ export function NoteEditor({ noteId }: { noteId: string }) {
   const queue = (changes: { title?: string; body?: string }) => {
     pending.current = { ...pending.current, ...changes };
     setDirty(true);
+    setSaveError(false);
+    if (update.isError) update.reset();
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_DELAY_MS);
   };
@@ -78,13 +99,27 @@ export function NoteEditor({ noteId }: { noteId: string }) {
     if (!note.title && !note.body) titleRef.current?.focus();
   }, [note.title, note.body]);
 
-  const saving = update.isPending || dirty;
+  const hasError = !update.isPending && (saveError || update.isError);
+  const saving = update.isPending || (dirty && !hasError);
 
   return (
     <article className="flex h-full flex-col" aria-label="Note editor">
       <header className="flex items-center justify-between gap-4 border-b px-6 py-2 text-xs text-muted-foreground">
-        <span role="status" aria-live="polite">
-          {saving ? 'Saving…' : `Saved · edited ${formatUpdated(note.updatedAt)}`}
+        <span role="status" aria-live="polite" className="flex items-center gap-2">
+          {saving ? (
+            'Saving…'
+          ) : hasError ? (
+            <>
+              <span className="text-destructive">Error saving</span>
+              {dirty ? (
+                <button type="button" onClick={flush} className="underline underline-offset-2 hover:text-foreground">
+                  Retry
+                </button>
+              ) : null}
+            </>
+          ) : (
+            `Saved · edited ${formatUpdated(note.updatedAt)}`
+          )}
         </span>
         <div className="flex gap-1">
           <Button
@@ -135,6 +170,8 @@ export function NoteEditor({ noteId }: { noteId: string }) {
         confirmLabel="Delete"
         onConfirm={() => {
           pending.current = {};
+          setDirty(false);
+          setSaveError(false);
           clearTimeout(timer.current);
           remove.mutate(noteId, {
             onSuccess: () => {

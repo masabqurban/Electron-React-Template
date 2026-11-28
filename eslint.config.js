@@ -78,7 +78,7 @@ export default tseslint.config(
 
   // Tests may use the shared test helpers loosely.
   {
-    files: ['**/*.test.ts', 'tests/**'],
+    files: ['**/*.test.{ts,tsx}', 'tests/**'],
     rules: { '@typescript-eslint/no-floating-promises': 'off' },
   },
 );

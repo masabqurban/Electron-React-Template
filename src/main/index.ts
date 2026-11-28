@@ -13,6 +13,7 @@ import { seedWelcomeNotes } from './db/seed';
 import { createSettingsRepository } from './db/settings-repository';
 import { createDispatcher } from './ipc/dispatcher';
 import { createHandlers } from './ipc/handlers';
+import { createReadyQueue } from './ipc/ready-queue';
 import { registerIpcHandlers } from './ipc/register';
 import { setUpLogging } from './logger';
 import { buildMenu } from './menu';
@@ -55,17 +56,20 @@ async function start(): Promise<void> {
   let mainWindow: BrowserWindow | undefined;
   let tray: Tray | undefined;
   let isQuitting = false;
-  let pendingLink = findDeepLinkArg(process.argv);
+  const initialLink = findDeepLinkArg(process.argv);
+  const pendingLinks: string[] = initialLink ? [initialLink] : [];
+  let readyToHandleLinks = false;
+  const readyQueue = createReadyQueue();
   let closeState: 'open' | 'flushing' | 'confirmed' = 'open';
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
   // macOS delivers links through this event, possibly before the app is ready.
   app.on('open-url', (event, url) => {
     event.preventDefault();
-    if (mainWindow) {
+    if (readyToHandleLinks) {
       handleDeepLink(url);
     } else {
-      pendingLink = url;
+      pendingLinks.push(url);
     }
   });
 
@@ -88,10 +92,17 @@ async function start(): Promise<void> {
   }
   denyAllPermissions();
 
-  const send = <E extends EventChannel>(channel: E, payload: EventPayloads[E]): void => {
+  const deliver = <E extends EventChannel>(channel: E, payload: EventPayloads[E]): void => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(channel, payload);
     }
+  };
+
+  const send = <E extends EventChannel>(channel: E, payload: EventPayloads[E]): void => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      readyQueue.setUnready();
+    }
+    readyQueue.send(channel, payload, deliver);
   };
 
   const showWindow = (): BrowserWindow => {
@@ -163,14 +174,34 @@ async function start(): Promise<void> {
     }
   };
 
+  const flushPendingLinks = (): void => {
+    while (pendingLinks.length > 0) {
+      handleDeepLink(pendingLinks.shift()!);
+    }
+  };
+
+  const onRendererReady = (): void => {
+    flushPendingLinks();
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    readyQueue.markReadyAndFlush(deliver);
+  };
+
   const dispatch = createDispatcher(
-    createHandlers({ notes, settings, updater, onSettingsChanged: applySettings, onConfirmClose: completeClose }),
+    createHandlers({
+      notes,
+      settings,
+      updater,
+      onSettingsChanged: applySettings,
+      onRendererReady,
+      onConfirmClose: completeClose,
+    }),
     log,
   );
   registerIpcHandlers(dispatch, isTrustedUrl);
 
   function openWindow(): BrowserWindow {
     closeState = 'open';
+    readyQueue.setUnready();
     const window = createMainWindow({ settings, devServerUrl, isTrustedUrl, iconPath });
 
     window.on('close', (event) => {
@@ -198,13 +229,18 @@ async function start(): Promise<void> {
         closeTimer = undefined;
       }
       closeState = 'open';
+      readyQueue.reset();
+      if (mainWindow === window) {
+        mainWindow = undefined;
+      }
     });
 
-    window.webContents.once('did-finish-load', () => {
-      if (pendingLink) {
-        handleDeepLink(pendingLink);
-        pendingLink = undefined;
-      }
+    window.webContents.on('did-start-loading', () => {
+      readyQueue.setUnready();
+    });
+
+    window.webContents.on('did-finish-load', () => {
+      flushPendingLinks();
     });
 
     return window;
@@ -212,6 +248,7 @@ async function start(): Promise<void> {
 
   Menu.setApplicationMenu(buildMenu({ newNote, navigate }));
   applySettings();
+  readyToHandleLinks = true;
   mainWindow = openWindow();
 
   // Windows and Linux deliver deep links to the running instance this way.

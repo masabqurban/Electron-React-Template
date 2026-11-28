@@ -14,6 +14,7 @@ export const invokeChannels = [
   'app.checkForUpdates',
   'app.installUpdate',
   'app.openExternal',
+  'app.ready',
   'app.confirmClose',
 ] as const;
 

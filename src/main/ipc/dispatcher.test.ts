@@ -25,6 +25,7 @@ const setup = () => {
     'app.checkForUpdates': () => ({ state: 'idle' }),
     'app.installUpdate': () => ({ ok: true }),
     'app.openExternal': () => ({ ok: true }),
+    'app.ready': () => ({ ok: true }),
     'app.confirmClose': () => ({ ok: true }),
   } satisfies Handlers;
 
@@ -86,5 +87,10 @@ describe('IPC dispatcher', () => {
     });
     expect(JSON.stringify(result)).not.toContain('disk on fire');
     expect(logger.error).toHaveBeenCalledOnce();
+  });
+
+  it('handles app.ready without payload', async () => {
+    const { dispatch } = setup();
+    expect(await dispatch('app.ready', undefined)).toEqual({ ok: true, data: { ok: true } });
   });
 });
