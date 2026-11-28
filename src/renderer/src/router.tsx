@@ -30,9 +30,15 @@ const settingsRoute = createRoute({
   path: '/settings',
   loader: ({ context }) => context.queryClient.query({ ...settingsQuery, staleTime: 'static' }),
   component: SettingsPage,
+  errorComponent: RouteError,
 });
 
-const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: '/about', component: AboutPage });
+const aboutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/about',
+  component: AboutPage,
+  errorComponent: RouteError,
+});
 
 const routeTree = rootRoute.addChildren([indexRoute, noteRoute, settingsRoute, aboutRoute]);
 

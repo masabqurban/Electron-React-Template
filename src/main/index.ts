@@ -83,6 +83,8 @@ async function start(): Promise<void> {
   seedWelcomeNotes(notes);
 
   const iconPath = join(import.meta.dirname, '../../resources/icon.png');
+  const trayIconPath =
+    process.platform === 'darwin' ? join(import.meta.dirname, '../../resources/trayTemplate.png') : iconPath;
   const isTrustedUrl = createTrustedUrlCheck(devServerUrl);
 
   if (devServerUrl) {
@@ -133,6 +135,7 @@ async function start(): Promise<void> {
     }
     if (link.action === 'new-note') {
       const note = notes.create({ title: link.title, body: '' });
+      send('notes.changed', undefined);
       navigate(`/notes/${note.id}`);
     } else {
       navigate(link.to);
@@ -144,7 +147,7 @@ async function start(): Promise<void> {
     nativeTheme.themeSource = current.theme;
 
     if (current.closeToTray && !tray) {
-      tray = createTray(iconPath, { show: showWindow, newNote, quit: () => app.quit() });
+      tray = createTray(trayIconPath, { show: showWindow, newNote, quit: () => app.quit() });
     } else if (!current.closeToTray && tray) {
       tray.destroy();
       tray = undefined;
@@ -235,8 +238,11 @@ async function start(): Promise<void> {
       }
     });
 
-    window.webContents.on('did-start-loading', () => {
-      readyQueue.setUnready();
+    // Only full main-frame document navigations/reloads unmount AppShell; same-document hash changes keep it mounted.
+    window.webContents.on('did-start-navigation', (details) => {
+      if (!details.isSameDocument && details.isMainFrame) {
+        readyQueue.setUnready();
+      }
     });
 
     window.webContents.on('did-finish-load', () => {

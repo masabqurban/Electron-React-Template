@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Monitor, Moon, Sun } from 'lucide-react';
+import { type KeyboardEvent, useRef } from 'react';
 
 import type { Settings, Theme } from '@shared/contract';
 
@@ -18,10 +19,30 @@ const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
 export function SettingsPage() {
   const { data: settings } = useSuspenseQuery(settingsQuery);
   const queryClient = useQueryClient();
+  const radioRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const update = useMutation({
     mutationFn: (changes: Partial<Settings>) => call('settings.update', changes),
     onSuccess: (next) => queryClient.setQueryData(settingsQuery.queryKey, next),
   });
+
+  const activeIndex = Math.max(
+    0,
+    themes.findIndex(({ value }) => value === settings.theme),
+  );
+
+  const handleRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | undefined;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % themes.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + themes.length) % themes.length;
+    }
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    const nextTheme = themes[nextIndex]!;
+    update.mutate({ theme: nextTheme.value });
+    radioRefs.current[nextIndex]?.focus();
+  };
 
   return (
     <div className="mx-auto w-full max-w-xl px-8 py-10">
@@ -32,13 +53,18 @@ export function SettingsPage() {
           Appearance
         </h3>
         <div role="radiogroup" aria-label="Theme" className="mt-3 grid grid-cols-3 gap-2">
-          {themes.map(({ value, label, icon: Icon }) => (
+          {themes.map(({ value, label, icon: Icon }, index) => (
             <button
               key={value}
+              ref={(element) => {
+                radioRefs.current[index] = element;
+              }}
               type="button"
               role="radio"
               aria-checked={settings.theme === value}
+              tabIndex={index === activeIndex ? 0 : -1}
               onClick={() => update.mutate({ theme: value })}
+              onKeyDown={(event) => handleRadioKeyDown(event, index)}
               className={cn(
                 'flex flex-col items-center gap-2 rounded-lg border p-4 text-sm hover:bg-muted',
                 settings.theme === value && 'border-primary bg-accent text-accent-foreground hover:bg-accent',

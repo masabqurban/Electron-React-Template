@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type ErrorComponentProps, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { FileText } from 'lucide-react';
 import { useEffect } from 'react';
@@ -5,18 +6,23 @@ import { Toaster } from 'sonner';
 
 import { NoteEditor } from '@/features/notes/note-editor';
 import { NotesSidebar } from '@/features/notes/notes-sidebar';
-import { useCreateNote } from '@/features/notes/queries';
+import { noteKeys, useCreateNote } from '@/features/notes/queries';
 import { flushBeforeClose } from '@/lib/close-flush';
 import { call, IpcError, modKey, subscribe } from '@/lib/ipc';
 
 /** The window layout, plus listeners for events from the menu, tray and deep links. */
 export function AppShell() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { mutate: createNote } = useCreateNote();
 
   useEffect(() => {
     const offNew = subscribe('menu.newNote', () => {
       createNote({}, { onSuccess: (note) => void navigate({ to: '/notes/$noteId', params: { noteId: note.id } }) });
+    });
+
+    const offNotesChanged = subscribe('notes.changed', () => {
+      void queryClient.invalidateQueries({ queryKey: noteKeys.all });
     });
 
     const offNavigate = subscribe('navigate', ({ to }) => {
@@ -37,10 +43,11 @@ export function AppShell() {
 
     return () => {
       offNew();
+      offNotesChanged();
       offNavigate();
       offBeforeClose();
     };
-  }, [createNote, navigate]);
+  }, [createNote, navigate, queryClient]);
 
   return (
     <div className="flex h-full">

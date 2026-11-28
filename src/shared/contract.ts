@@ -51,6 +51,7 @@ export const inputSchemas = {
   'settings.get': z.undefined(),
   'settings.update': settingsSchema.partial(),
   'app.info': z.undefined(),
+  'app.updateStatus': z.undefined(),
   'app.checkForUpdates': z.undefined(),
   'app.installUpdate': z.undefined(),
   // Only web links: never file://, javascript: or custom schemes.
@@ -91,6 +92,7 @@ export interface Outputs {
   'settings.get': Settings;
   'settings.update': Settings;
   'app.info': AppInfo;
+  'app.updateStatus': UpdateStatus;
   'app.checkForUpdates': UpdateStatus;
   'app.installUpdate': { ok: true };
   'app.openExternal': { ok: true };
@@ -104,6 +106,7 @@ export type AppPath = '/' | '/settings' | '/about' | `/notes/${string}`;
 /** Payloads of the events pushed from main to renderer. */
 export interface EventPayloads {
   'menu.newNote': undefined;
+  'notes.changed': undefined;
   navigate: { to: AppPath };
   'update.status': UpdateStatus;
   'app.beforeClose': undefined;

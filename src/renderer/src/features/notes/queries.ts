@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import type { Note } from '@shared/contract';
 
@@ -10,6 +10,17 @@ export const noteKeys = {
   detail: (id: string) => [...noteKeys.all, 'detail', id] as const,
 };
 
+const deletedNotesByClient = new WeakMap<QueryClient, Set<string>>();
+
+function getDeletedNotes(queryClient: QueryClient): Set<string> {
+  let set = deletedNotesByClient.get(queryClient);
+  if (!set) {
+    set = new Set<string>();
+    deletedNotesByClient.set(queryClient, set);
+  }
+  return set;
+}
+
 export const notesQuery = (query: string) =>
   queryOptions({ queryKey: noteKeys.list(query), queryFn: () => call('notes.list', { query }) });
 
@@ -20,6 +31,7 @@ export const noteQuery = (id: string) =>
 function useStoreNote() {
   const queryClient = useQueryClient();
   return (note: Note) => {
+    if (getDeletedNotes(queryClient).has(note.id)) return;
     queryClient.setQueryData(noteKeys.detail(note.id), note);
     void queryClient.invalidateQueries({ queryKey: [...noteKeys.all, 'list'] });
   };
@@ -45,7 +57,15 @@ export function useDeleteNote() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => call('notes.remove', { id }),
+    onMutate: async (id) => {
+      getDeletedNotes(queryClient).add(id);
+      await queryClient.cancelQueries({ queryKey: noteKeys.detail(id) });
+    },
+    onError: (_error, id) => {
+      getDeletedNotes(queryClient).delete(id);
+    },
     onSuccess: ({ id }) => {
+      getDeletedNotes(queryClient).add(id);
       queryClient.removeQueries({ queryKey: noteKeys.detail(id) });
       void queryClient.invalidateQueries({ queryKey: [...noteKeys.all, 'list'] });
     },

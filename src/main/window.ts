@@ -14,6 +14,7 @@ interface WindowOptions {
 }
 
 const BOUNDS_KEY = 'window.bounds';
+const BOUNDS_SAVE_DELAY_MS = 250;
 
 // Stored bounds are validated: a corrupt value must never stop the app from starting.
 const savedBoundsSchema = z.object({
@@ -23,7 +24,7 @@ const savedBoundsSchema = z.object({
   height: z.number().int().min(200).max(20_000),
   maximized: z.boolean().default(false),
 });
-type SavedBounds = z.infer<typeof savedBoundsSchema>;
+export type SavedBounds = z.infer<typeof savedBoundsSchema>;
 
 const readBounds = (settings: SettingsRepository): SavedBounds | undefined => {
   const parsed = savedBoundsSchema.safeParse(settings.readValue(BOUNDS_KEY));
@@ -31,24 +32,37 @@ const readBounds = (settings: SettingsRepository): SavedBounds | undefined => {
 };
 const DEFAULT_SIZE = { width: 1100, height: 720 };
 
-/** Restores the last size and position, if it still fits on a connected display. */
-function restoreBounds(saved: SavedBounds | undefined): Partial<Rectangle> {
+/** Restores the last size and position, clamped to a connected display's work area. */
+export function restoreBounds(
+  saved: SavedBounds | undefined,
+  displays: { workArea: Rectangle }[] = screen.getAllDisplays(),
+): Partial<Rectangle> {
   if (!saved) {
     return DEFAULT_SIZE;
   }
 
-  const visible = screen
-    .getAllDisplays()
-    .some(
-      ({ workArea }) =>
-        saved.x >= workArea.x - 50 &&
-        saved.y >= workArea.y - 50 &&
-        saved.x + 100 <= workArea.x + workArea.width &&
-        saved.y + 100 <= workArea.y + workArea.height,
-    );
+  const workAreas = displays.map((display) => display.workArea);
+  const match = workAreas.find(
+    (workArea) =>
+      saved.x >= workArea.x - 50 &&
+      saved.y >= workArea.y &&
+      saved.x + 100 <= workArea.x + workArea.width &&
+      saved.y + 100 <= workArea.y + workArea.height,
+  );
 
-  const { x, y, width, height } = saved;
-  return visible ? { x, y, width, height } : { width, height };
+  if (!match) {
+    const fallback = workAreas[0];
+    return fallback
+      ? { width: Math.min(saved.width, fallback.width), height: Math.min(saved.height, fallback.height) }
+      : { width: saved.width, height: saved.height };
+  }
+
+  return {
+    x: saved.x,
+    y: Math.max(match.y, saved.y),
+    width: Math.min(saved.width, match.width),
+    height: Math.min(saved.height, match.height),
+  };
 }
 
 export function createMainWindow({ settings, devServerUrl, isTrustedUrl, iconPath }: WindowOptions): BrowserWindow {
@@ -61,7 +75,6 @@ export function createMainWindow({ settings, devServerUrl, isTrustedUrl, iconPat
     show: false,
     title: app.getName(),
     icon: iconPath,
-    backgroundColor: '#00000000',
     autoHideMenuBar: process.platform !== 'darwin',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -86,9 +99,24 @@ export function createMainWindow({ settings, devServerUrl, isTrustedUrl, iconPat
     if (window.isDestroyed() || window.isMinimized()) return;
     settings.writeValue(BOUNDS_KEY, { ...window.getNormalBounds(), maximized: window.isMaximized() });
   };
-  window.on('resized', persist);
-  window.on('moved', persist);
-  window.on('close', persist);
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const schedulePersist = (): void => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(persist, BOUNDS_SAVE_DELAY_MS);
+    saveTimer.unref();
+  };
+  const flushPersist = (): void => {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    persist();
+  };
+  window.on('resized', schedulePersist);
+  window.on('moved', schedulePersist);
+  window.on('close', flushPersist);
+  window.on('closed', () => {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  });
 
   lockNavigation(window.webContents, isTrustedUrl);
 

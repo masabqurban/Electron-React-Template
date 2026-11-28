@@ -203,4 +203,72 @@ describe('NoteEditor auto-save error handling', () => {
     expect(status()).toContain('Error saving');
     expect(status()).not.toContain('Saved');
   });
+
+  it('does not re-populate deleted note cache when an in-flight save resolves after delete', async () => {
+    const inFlightSave = deferred<Note>();
+    const removeDeferred = deferred<{ id: string }>();
+    callMock.mockImplementation((channel: string) => {
+      if (channel === 'notes.update') return inFlightSave.promise;
+      if (channel === 'notes.remove') return removeDeferred.promise;
+      return Promise.resolve(baseNote);
+    });
+    renderEditor();
+
+    const titleInput = container.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    act(() => {
+      setInputValue(titleInput, 'Edited before delete');
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+
+    const deleteButton = container.querySelector<HTMLButtonElement>('button[aria-label="Delete note"]')!;
+    act(() => {
+      deleteButton.click();
+    });
+    const confirmDelete = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Delete');
+    expect(confirmDelete).toBeDefined();
+    await act(async () => {
+      confirmDelete?.click();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      removeDeferred.resolve({ id: baseNote.id });
+      await Promise.resolve();
+    });
+    expect(queryClient.getQueryData(noteKeys.detail(baseNote.id))).toBeUndefined();
+
+    await act(async () => {
+      inFlightSave.resolve({ ...baseNote, title: 'Edited before delete' });
+      await Promise.resolve();
+    });
+    expect(queryClient.getQueryData(noteKeys.detail(baseNote.id))).toBeUndefined();
+  });
+
+  it('sets maxLength=100000 on note body and does not steal focus to title on pin', async () => {
+    const emptyNote: Note = { ...baseNote, title: '', body: '' };
+    queryClient.setQueryData(noteKeys.detail(baseNote.id), emptyNote);
+    callMock.mockResolvedValue({ ...emptyNote, pinned: true });
+    renderEditor();
+
+    const titleInput = container.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    const bodyInput = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!;
+    const pinButton = container.querySelector<HTMLButtonElement>('button[aria-label="Pin note"]')!;
+
+    expect(bodyInput.maxLength).toBe(100_000);
+    expect(document.activeElement).toBe(titleInput);
+
+    act(() => {
+      bodyInput.focus();
+    });
+    expect(document.activeElement).toBe(bodyInput);
+
+    await act(async () => {
+      pinButton.click();
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(bodyInput);
+  });
 });

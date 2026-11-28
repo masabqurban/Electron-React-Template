@@ -75,18 +75,26 @@ test('the New Note menu item creates a note', async ({ app, mainWindow }) => {
   await expect(list(mainWindow).getByRole('link')).toHaveCount(5);
 });
 
-test('handles cold-start deep links without dropping navigation', async ({ launch }) => {
-  const { mainWindow } = await launch(['acme-notes://new?title=Cold%20Start%20Link']);
+test('handles cold-start and warm deep links without dropping navigation or sidebar sync', async ({ launch }) => {
+  const { app, mainWindow } = await launch(['acme-notes://new?title=Cold%20Start%20Link']);
   await expect(mainWindow.getByLabel('Title')).toHaveValue('Cold Start Link');
   await expect(list(mainWindow).getByText('Cold Start Link')).toBeVisible();
+
+  await app.evaluate(({ app: electronApp }) => {
+    electronApp.emit('second-instance', {}, ['acme-notes', 'acme-notes://new?title=Warm%20Link'], '');
+  });
+  await expect(mainWindow.getByLabel('Title')).toHaveValue('Warm Link');
+  await expect(list(mainWindow).getByText('Warm Link')).toBeVisible();
 });
 
-test('settings persist and the about page shows versions', async ({ launch }) => {
+test('settings persist, radiogroup supports arrow keys, and the about page shows versions', async ({ launch }) => {
   const first = await launch();
   let mainWindow = first.mainWindow;
 
   await mainWindow.getByRole('link', { name: 'Settings' }).click();
-  await mainWindow.getByRole('radio', { name: 'Dark' }).click();
+  await mainWindow.getByRole('radio', { name: 'System' }).focus();
+  await mainWindow.keyboard.press('ArrowLeft');
+  await expect(mainWindow.getByRole('radio', { name: 'Dark' })).toBeFocused();
   await expect(mainWindow.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
   expect(await first.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark');
   // Playwright emulates a light scheme by default; check what the page really gets.

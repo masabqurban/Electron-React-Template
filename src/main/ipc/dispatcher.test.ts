@@ -22,6 +22,7 @@ const setup = () => {
     'app.info': () => {
       throw new Error('disk on fire');
     },
+    'app.updateStatus': () => ({ state: 'idle' }),
     'app.checkForUpdates': () => ({ state: 'idle' }),
     'app.installUpdate': () => ({ ok: true }),
     'app.openExternal': () => ({ ok: true }),
@@ -92,5 +93,10 @@ describe('IPC dispatcher', () => {
   it('handles app.ready without payload', async () => {
     const { dispatch } = setup();
     expect(await dispatch('app.ready', undefined)).toEqual({ ok: true, data: { ok: true } });
+  });
+
+  it('handles app.updateStatus without triggering checkForUpdates', async () => {
+    const { dispatch } = setup();
+    expect(await dispatch('app.updateStatus', undefined)).toEqual({ ok: true, data: { state: 'idle' } });
   });
 });

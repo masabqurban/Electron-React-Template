@@ -55,6 +55,9 @@ export function createUpdater(options: {
   return {
     async check() {
       if (!options.enabled) return status;
+      if (status.state === 'checking' || status.state === 'downloading' || status.state === 'ready') {
+        return status;
+      }
       try {
         await autoUpdater.checkForUpdates();
       } catch {

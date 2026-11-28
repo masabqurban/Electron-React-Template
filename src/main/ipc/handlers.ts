@@ -56,6 +56,7 @@ export function createHandlers({
       userDataPath: app.getPath('userData'),
       isPackaged: app.isPackaged,
     }),
+    'app.updateStatus': () => updater.status(),
     'app.checkForUpdates': () => updater.check(),
     'app.installUpdate': () => {
       updater.install();

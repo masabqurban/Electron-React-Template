@@ -15,6 +15,7 @@ export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
  */
 export function contentSecurityPolicy(devServerUrl?: string): string {
   const dev = devServerUrl ? new URL(devServerUrl) : undefined;
+  const wsProtocol = dev?.protocol === 'https:' ? 'wss:' : 'ws:';
 
   return [
     "default-src 'self'",
@@ -23,7 +24,7 @@ export function contentSecurityPolicy(devServerUrl?: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    dev ? `connect-src 'self' ${dev.origin} ws://${dev.host}` : "connect-src 'self'",
+    dev ? `connect-src 'self' ${dev.origin} ${wsProtocol}//${dev.host}` : "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -132,9 +133,17 @@ export function serveRenderer(rendererDir: string): void {
 
 /** In development the page comes from Vite, so the CSP is added as a header here. */
 export function applyDevCsp(devServerUrl: string): void {
+  const devOrigin = new URL(devServerUrl).origin;
   const csp = contentSecurityPolicy(devServerUrl);
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
+  session.defaultSession.webRequest.onHeadersReceived({ urls: [`${devOrigin}/*`] }, (details, callback) => {
+    const responseHeaders: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(details.responseHeaders ?? {})) {
+      if (key.toLowerCase() !== 'content-security-policy') {
+        responseHeaders[key] = value;
+      }
+    }
+    responseHeaders['Content-Security-Policy'] = [csp];
+    callback({ responseHeaders });
   });
 }
 

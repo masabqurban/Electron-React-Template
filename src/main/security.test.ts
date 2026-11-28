@@ -6,19 +6,20 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { handleMock, fetchMock } = vi.hoisted(() => ({
+const { handleMock, fetchMock, onHeadersReceivedMock } = vi.hoisted(() => ({
   handleMock: vi.fn(),
   fetchMock: vi.fn(),
+  onHeadersReceivedMock: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
   net: { fetch: fetchMock },
   protocol: { handle: handleMock, registerSchemesAsPrivileged: vi.fn() },
-  session: { defaultSession: {} },
+  session: { defaultSession: { webRequest: { onHeadersReceived: onHeadersReceivedMock } } },
   shell: { openExternal: vi.fn() },
 }));
 
-import { APP_ORIGIN, APP_SCHEME, serveRenderer } from './security';
+import { APP_ORIGIN, APP_SCHEME, applyDevCsp, contentSecurityPolicy, serveRenderer } from './security';
 
 const tempDirs: string[] = [];
 
@@ -118,5 +119,46 @@ describe('serveRenderer', () => {
     fetchMock.mockRejectedValueOnce(new Error('disk error'));
     const errorRes = await broken.handler(new Request(`${APP_ORIGIN}/`));
     expect(errorRes.status).toBe(500);
+  });
+});
+
+describe('applyDevCsp', () => {
+  it('derives ws: vs wss: from the dev server protocol', () => {
+    expect(contentSecurityPolicy('http://localhost:5173')).toContain(
+      "connect-src 'self' http://localhost:5173 ws://localhost:5173",
+    );
+    expect(contentSecurityPolicy('https://localhost:5173')).toContain(
+      "connect-src 'self' https://localhost:5173 wss://localhost:5173",
+    );
+  });
+
+  it('scopes headers hook to dev origin and deduplicates case-insensitive CSP headers', () => {
+    onHeadersReceivedMock.mockReset();
+    applyDevCsp('http://localhost:5173/nested');
+
+    expect(onHeadersReceivedMock).toHaveBeenCalledWith({ urls: ['http://localhost:5173/*'] }, expect.any(Function));
+
+    const listener = onHeadersReceivedMock.mock.calls[0]?.[1] as (
+      details: { responseHeaders?: Record<string, string[]> },
+      callback: (response: { responseHeaders: Record<string, string[]> }) => void,
+    ) => void;
+    const callback = vi.fn();
+
+    listener(
+      {
+        responseHeaders: {
+          'content-security-policy': ["default-src 'unsafe-inline'"],
+          'X-Custom': ['ok'],
+        },
+      },
+      callback,
+    );
+
+    expect(callback).toHaveBeenCalledWith({
+      responseHeaders: {
+        'X-Custom': ['ok'],
+        'Content-Security-Policy': [contentSecurityPolicy('http://localhost:5173')],
+      },
+    });
   });
 });

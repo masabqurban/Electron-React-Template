@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { Info, Pin, Plus, Search, Settings } from 'lucide-react';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,14 +10,23 @@ import { cn, formatUpdated, preview } from '@/lib/utils';
 
 import { notesQuery, useCreateNote } from './queries';
 
+const SEARCH_DEBOUNCE_MS = 200;
+
 export function NotesSidebar() {
   const [search, setSearch] = useState('');
-  const query = useDeferredValue(search.trim());
+  const [query, setQuery] = useState('');
   const notes = useQuery(notesQuery(query));
   const createNote = useCreateNote();
   const navigate = useNavigate();
   const activeId = useParams({ strict: false }).noteId;
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === query) return;
+    const timer = setTimeout(() => setQuery(trimmed), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search, query]);
 
   // Ctrl/Cmd+F focuses search, like most desktop apps.
   useEffect(() => {
@@ -31,13 +40,15 @@ export function NotesSidebar() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleCreate = () =>
+  const handleCreate = () => {
+    if (createNote.isPending) return;
     createNote.mutate(
       {},
       {
         onSuccess: (note) => void navigate({ to: '/notes/$noteId', params: { noteId: note.id } }),
       },
     );
+  };
 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-r bg-sidebar" aria-label="Notes">
@@ -46,6 +57,7 @@ export function NotesSidebar() {
         <Button
           size="icon"
           variant="ghost"
+          disabled={createNote.isPending}
           onClick={handleCreate}
           aria-label="New note"
           title={`New note (${modKey}+N)`}
@@ -68,13 +80,24 @@ export function NotesSidebar() {
       </div>
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-2" aria-label="Note list">
-        {notes.isPending ? null : notes.data?.length === 0 ? (
+        {notes.isPending ? null : notes.isError ? (
+          <div role="alert" className="px-3 py-8 text-center text-sm text-muted-foreground">
+            <p className="text-destructive">Could not load notes.</p>
+            <button
+              type="button"
+              onClick={() => void notes.refetch()}
+              className="mt-2 underline underline-offset-2 hover:text-foreground"
+            >
+              Retry
+            </button>
+          </div>
+        ) : notes.data.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">
             {query ? `No notes match “${query}”.` : 'No notes yet.'}
           </p>
         ) : (
           <ul className="flex flex-col gap-0.5 pb-2">
-            {notes.data?.map((note) => (
+            {notes.data.map((note) => (
               <li key={note.id}>
                 <Link
                   to="/notes/$noteId"
@@ -86,7 +109,12 @@ export function NotesSidebar() {
                   aria-current={note.id === activeId ? 'page' : undefined}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-medium">
-                    {note.pinned && <Pin className="size-3 shrink-0" aria-label="Pinned" />}
+                    {note.pinned && (
+                      <>
+                        <Pin className="size-3 shrink-0" aria-hidden />
+                        <span className="sr-only">Pinned</span>
+                      </>
+                    )}
                     <span className="truncate">{note.title || 'Untitled'}</span>
                   </span>
                   <span className="mt-0.5 flex gap-2 text-xs text-muted-foreground">

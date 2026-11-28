@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Pin, PinOff, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -30,21 +30,28 @@ export function NoteEditor({ noteId }: { noteId: string }) {
   const [saveError, setSaveError] = useState(false);
   const pending = useRef<{ title?: string; body?: string }>({});
   const inFlight = useRef<Promise<unknown> | null>(null);
+  const deletedRef = useRef(false);
+  const isDeleted = (): boolean => deletedRef.current;
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const titleRef = useRef<HTMLInputElement>(null);
+  const initiallyEmpty = useRef(!note.title && !note.body);
+  const headingId = useId();
 
   const flushAsync = async (): Promise<void> => {
     clearTimeout(timer.current);
+    if (isDeleted()) return;
     const hadPendingBeforeWait = Object.keys(pending.current).length > 0;
     if (inFlight.current) {
       try {
         await inFlight.current;
       } catch (error) {
+        if (isDeleted()) return;
         if (!hadPendingBeforeWait) {
           throw error;
         }
       }
     }
+    if (isDeleted()) return;
     const changes = pending.current;
     if (Object.keys(changes).length === 0) {
       return;
@@ -55,11 +62,12 @@ export function NoteEditor({ noteId }: { noteId: string }) {
     inFlight.current = promise;
     try {
       await promise;
-      if (Object.keys(pending.current).length === 0) {
+      if (!isDeleted() && Object.keys(pending.current).length === 0) {
         setDirty(false);
         setSaveError(false);
       }
     } catch (error) {
+      if (isDeleted()) return;
       pending.current = { ...changes, ...pending.current };
       setDirty(true);
       setSaveError(true);
@@ -74,6 +82,7 @@ export function NoteEditor({ noteId }: { noteId: string }) {
   };
 
   const queue = (changes: { title?: string; body?: string }) => {
+    if (deletedRef.current) return;
     pending.current = { ...pending.current, ...changes };
     setDirty(true);
     setSaveError(false);
@@ -96,14 +105,17 @@ export function NoteEditor({ noteId }: { noteId: string }) {
 
   // A brand-new note starts with the cursor in the title.
   useEffect(() => {
-    if (!note.title && !note.body) titleRef.current?.focus();
-  }, [note.title, note.body]);
+    if (initiallyEmpty.current) titleRef.current?.focus();
+  }, []);
 
   const hasError = !update.isPending && (saveError || update.isError);
   const saving = update.isPending || (dirty && !hasError);
 
   return (
-    <article className="flex h-full flex-col" aria-label="Note editor">
+    <article className="flex h-full flex-col" aria-labelledby={headingId}>
+      <h2 id={headingId} className="sr-only">
+        Note editor
+      </h2>
       <header className="flex items-center justify-between gap-4 border-b px-6 py-2 text-xs text-muted-foreground">
         <span role="status" aria-live="polite" className="flex items-center gap-2">
           {saving ? (
@@ -156,6 +168,7 @@ export function NoteEditor({ noteId }: { noteId: string }) {
             setBody(event.target.value);
             queue({ body: event.target.value });
           }}
+          maxLength={100_000}
           placeholder="Start writing…"
           aria-label="Note"
           className="min-h-0 flex-1 resize-none bg-transparent text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/60"
@@ -169,6 +182,7 @@ export function NoteEditor({ noteId }: { noteId: string }) {
         description={`“${note.title || 'Untitled'}” will be deleted permanently.`}
         confirmLabel="Delete"
         onConfirm={() => {
+          deletedRef.current = true;
           pending.current = {};
           setDirty(false);
           setSaveError(false);
@@ -177,6 +191,9 @@ export function NoteEditor({ noteId }: { noteId: string }) {
             onSuccess: () => {
               toast.success('Note deleted');
               void navigate({ to: '/' });
+            },
+            onError: () => {
+              deletedRef.current = false;
             },
           });
         }}

@@ -11,6 +11,7 @@ export const invokeChannels = [
   'settings.get',
   'settings.update',
   'app.info',
+  'app.updateStatus',
   'app.checkForUpdates',
   'app.installUpdate',
   'app.openExternal',
@@ -21,6 +22,6 @@ export const invokeChannels = [
 export type InvokeChannel = (typeof invokeChannels)[number];
 
 /** Events the main process pushes to the renderer. */
-export const eventChannels = ['menu.newNote', 'navigate', 'update.status', 'app.beforeClose'] as const;
+export const eventChannels = ['menu.newNote', 'notes.changed', 'navigate', 'update.status', 'app.beforeClose'] as const;
 
 export type EventChannel = (typeof eventChannels)[number];

@@ -35,8 +35,7 @@ export function AboutPage() {
   const check = useMutation({ mutationFn: () => call('app.checkForUpdates'), onSuccess: setStatus });
   const initial = useQuery({
     queryKey: ['update-status'],
-    queryFn: () => call('app.checkForUpdates'),
-    staleTime: Infinity,
+    queryFn: () => call('app.updateStatus'),
   });
 
   useEffect(() => subscribe('update.status', setStatus), []);
