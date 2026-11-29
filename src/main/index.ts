@@ -7,7 +7,7 @@ import type { EventChannel } from '@shared/channels';
 import type { AppPath, EventPayloads } from '@shared/contract';
 import { findDeepLinkArg, parseDeepLink, PROTOCOL } from '@shared/deep-link';
 
-import { openDatabase } from './db/database';
+import { closeDatabase, openDatabase } from './db/database';
 import { createNotesRepository } from './db/notes-repository';
 import { seedWelcomeNotes } from './db/seed';
 import { createSettingsRepository } from './db/settings-repository';
@@ -80,7 +80,7 @@ async function start(): Promise<void> {
   const db = openDatabase(join(dataDir, 'acme-notes.sqlite'));
   const notes = createNotesRepository(db);
   const settings = createSettingsRepository(db);
-  seedWelcomeNotes(notes);
+  seedWelcomeNotes(notes, settings);
 
   const iconPath = join(import.meta.dirname, '../../resources/icon.png');
   const trayIconPath =
@@ -276,7 +276,7 @@ async function start(): Promise<void> {
       app.quit();
     }
   });
-  app.on('will-quit', () => db.close());
+  app.on('will-quit', () => closeDatabase(db));
 
   if (updater.status().state === 'idle') {
     // Check shortly after launch, without delaying startup.

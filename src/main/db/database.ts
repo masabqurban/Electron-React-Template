@@ -39,6 +39,13 @@ export function openDatabase(path: string): DatabaseSync {
   return db;
 }
 
+/** Closes the database connection if it is still open. */
+export function closeDatabase(db: DatabaseSync): void {
+  if (db.isOpen) {
+    db.close();
+  }
+}
+
 export function migrate(db: DatabaseSync, list: readonly string[] = migrations): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   const current = row.user_version;
@@ -50,7 +57,9 @@ export function migrate(db: DatabaseSync, list: readonly string[] = migrations):
       db.exec(`PRAGMA user_version = ${version + 1}`);
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      if (db.isOpen && db.isTransaction) {
+        db.exec('ROLLBACK');
+      }
       throw new Error(`Migration ${version + 1} failed`, { cause: error });
     }
   }

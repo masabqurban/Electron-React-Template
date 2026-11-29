@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { modKey } from '@/lib/ipc';
+import { isMac, modKey } from '@/lib/ipc';
 import { cn, formatUpdated, preview } from '@/lib/utils';
 
 import { notesQuery, useCreateNote } from './queries';
@@ -31,7 +31,9 @@ export function NotesSidebar() {
   // Ctrl/Cmd+F focuses search, like most desktop apps.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+      if (event.shiftKey || event.altKey) return;
+      const hasPrimaryModifier = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (hasPrimaryModifier && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         searchRef.current?.focus();
       }

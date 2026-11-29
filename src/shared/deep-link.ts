@@ -9,18 +9,18 @@ export type DeepLink = { action: 'new-note'; title: string } | { action: 'open';
 export function parseDeepLink(raw: string): DeepLink | null {
   let url: URL;
   try {
-    url = new URL(raw);
+    url = new URL(raw.trim());
   } catch {
     return null;
   }
 
-  if (url.protocol !== `${PROTOCOL}:`) {
+  if (url.protocol.toLowerCase() !== `${PROTOCOL}:`) {
     return null;
   }
 
   // `acme-notes://new` puts "new" in the host and `acme-notes:///new` in the
   // path, depending on the OS; normalise both forms.
-  const path = (url.host + url.pathname).replace(/^\/+|\/+$/g, '');
+  const path = (url.host + url.pathname).replace(/^\/+|\/+$/g, '').toLowerCase();
 
   switch (path) {
     case 'new':
@@ -39,5 +39,6 @@ export function parseDeepLink(raw: string): DeepLink | null {
 
 /** Finds a deep link among command-line arguments (Windows and Linux). */
 export function findDeepLinkArg(argv: readonly string[]): string | undefined {
-  return argv.find((arg) => arg.startsWith(`${PROTOCOL}://`));
+  const prefix = `${PROTOCOL}://`;
+  return argv.find((arg) => arg.trim().toLowerCase().startsWith(prefix));
 }

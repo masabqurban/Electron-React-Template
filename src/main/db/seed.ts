@@ -1,8 +1,12 @@
 import type { NotesRepository } from './notes-repository';
+import type { SettingsRepository } from './settings-repository';
+
+const SEEDED_KEY = 'seeded';
 
 /**
  * PLACEHOLDER content shown on first launch, so the app isn't empty.
- * It only runs when there are no notes. Replace or remove it for your app.
+ * It only runs once per database so deleting all notes doesn't re-seed them.
+ * Replace or remove it for your app.
  */
 const welcomeNotes = [
   {
@@ -19,12 +23,16 @@ const welcomeNotes = [
   },
 ];
 
-export function seedWelcomeNotes(notes: NotesRepository): void {
-  if (notes.count() > 0) {
+export function seedWelcomeNotes(notes: NotesRepository, settings: SettingsRepository): void {
+  if (settings.readValue(SEEDED_KEY) === true) {
     return;
   }
 
-  for (const note of welcomeNotes.toReversed()) {
-    notes.create(note);
+  if (notes.count() === 0) {
+    for (const note of welcomeNotes.toReversed()) {
+      notes.create(note);
+    }
   }
+
+  settings.writeValue(SEEDED_KEY, true);
 }

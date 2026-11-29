@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { defaultSettings } from '@shared/contract';
 
-import { migrate, migrations, openDatabase } from './database';
+import { closeDatabase, migrate, migrations, openDatabase } from './database';
 import { createNotesRepository } from './notes-repository';
 import { seedWelcomeNotes } from './seed';
 import { createSettingsRepository } from './settings-repository';
@@ -33,6 +33,26 @@ describe('migrations', () => {
     expect(() => migrate(db, broken)).toThrow(`Migration ${broken.length} failed`);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'half_done'").get()).toBeUndefined();
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: migrations.length });
+  });
+
+  it('skips rollback when a failing migration already ended the transaction', () => {
+    const db = new DatabaseSync(':memory:');
+    const broken = [...migrations, 'ROLLBACK; THIS IS NOT SQL;'];
+
+    expect(() => migrate(db, broken)).toThrow(`Migration ${broken.length} failed`);
+    expect(db.isTransaction).toBe(false);
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: migrations.length });
+  });
+
+  it('guards closeDatabase against double close', () => {
+    const db = openDatabase(':memory:');
+    expect(db.isOpen).toBe(true);
+
+    closeDatabase(db);
+    expect(db.isOpen).toBe(false);
+
+    expect(() => closeDatabase(db)).not.toThrow();
+    expect(db.isOpen).toBe(false);
   });
 });
 
@@ -84,12 +104,33 @@ describe('notes repository', () => {
     expect(notes.count()).toBe(1);
   });
 
-  it('seeds welcome notes only into an empty database', () => {
-    const { notes } = setup();
-    seedWelcomeNotes(notes);
-    seedWelcomeNotes(notes);
+  it('seeds welcome notes only on first launch and does not re-seed after deleting all notes', () => {
+    const { db, notes, settings } = setup();
+    seedWelcomeNotes(notes, settings);
+    seedWelcomeNotes(notes, settings);
     expect(notes.count()).toBe(3);
     expect(notes.list()[0]?.title).toBe('Welcome to Acme Notes');
+    expect(settings.readValue('seeded')).toBe(true);
+
+    for (const note of notes.list()) {
+      notes.remove(note.id);
+    }
+    expect(notes.count()).toBe(0);
+
+    // Simulate an app restart against the same database.
+    const reopenedNotes = createNotesRepository(db, clock());
+    const reopenedSettings = createSettingsRepository(db);
+    seedWelcomeNotes(reopenedNotes, reopenedSettings);
+    expect(reopenedNotes.count()).toBe(0);
+  });
+
+  it('marks pre-existing non-empty databases as seeded without adding welcome notes', () => {
+    const { notes, settings } = setup();
+    notes.create({ title: 'Existing note', body: 'Already here' });
+
+    seedWelcomeNotes(notes, settings);
+    expect(notes.count()).toBe(1);
+    expect(settings.readValue('seeded')).toBe(true);
   });
 });
 
